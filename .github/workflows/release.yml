@@ -1,0 +1,47 @@
+name: Release
+
+# Push a tag such as v1.0.0 to build the app and publish it as a GitHub release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -e .[dev]
+      - run: pytest
+      - name: Check that the tag matches the app's version
+        run: |
+          $version = python -c "import apod_wallpaper; print(apod_wallpaper.__version__)"
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag is $env:GITHUB_REF_NAME but the app is v$version" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+      - name: Build
+        run: ./packaging/build.ps1 -Iscc "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/*.exe
+            dist/*.zip
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME --generate-notes --title "APOD Wallpaper $env:VERSION" `
+            "dist/APOD-Wallpaper-Setup-$env:VERSION.exe" `
+            "dist/APOD-Wallpaper-Portable-$env:VERSION.zip" `
+            dist/SHA256SUMS.txt
