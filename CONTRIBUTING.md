@@ -36,7 +36,9 @@ The tests don't use the network or change your desktop.
 | `controller.py` | Decides what to show and when to change the wallpaper |
 | `windows.py` | Wallpaper, start-up and other Windows features |
 | `layout.py` | Works out where each layout places a picture |
-| `ui/` | Windows and styling |
+| `ui/theme.py` | Colours, type and spacing used everywhere |
+| `ui/controls.py` | Shared buttons, switches and text views |
+| `ui/` | The windows themselves |
 
 The older `api.nasa.gov/planetary/apod` API no longer works. The app uses the feed that replaced
 it, which needs no key.

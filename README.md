@@ -23,7 +23,7 @@ There is no account to create and no API key to find.
 - **The story behind each one:** read the official explanation, written by professional astronomers.
 - **Every day since 1995:** browse with the arrows or pick a date. Your wallpaper only
   changes when you select **Set as wallpaper**, and it fades smoothly.
-- **Your choice of layout:** Fill, Fit, Stretch, Center, Tile or Span, with a live preview.
+- **Your choice of layout:** Fill, Fit, Stretch, Center, Tile or Span, previewed before you apply it.
 - **Favorites:** keep the pictures you love and return to them in one click.
 - **Out of your way:** it runs quietly by the clock, and pictures you've seen work offline.
 
@@ -48,10 +48,10 @@ Actions, and you can check that your download is the same file:
 
 ```powershell
 # Compare the result with SHA256SUMS.txt in the release
-Get-FileHash .\APOD-Wallpaper-Setup-1.1.0.exe
+Get-FileHash .\APOD-Wallpaper-Setup-1.2.0.exe
 
 # Or, with the GitHub CLI, verify where it was built
-gh attestation verify .\APOD-Wallpaper-Setup-1.1.0.exe --repo aumshah/nasa-apod-wallpaper
+gh attestation verify .\APOD-Wallpaper-Setup-1.2.0.exe --repo aumshah/nasa-apod-wallpaper
 ```
 
 ## Keyboard shortcuts

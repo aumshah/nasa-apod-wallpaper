@@ -62,20 +62,6 @@ def draw(size: int) -> QImage:
     return image
 
 
-def draw_check() -> QImage:
-    image = QImage(54, 54, QImage.Format.Format_ARGB32)
-    image.fill(Qt.GlobalColor.transparent)
-    p = QPainter(image)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-    pen = QPen(QColor("#0b1020"), 6)
-    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    p.setPen(pen)
-    p.drawPolyline([QPointF(13, 28), QPointF(23, 38), QPointF(41, 17)])
-    p.end()
-    return image
-
-
 def png(image: QImage) -> bytes:
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
@@ -96,7 +82,6 @@ def main() -> None:
     ASSETS.mkdir(parents=True, exist_ok=True)
     (ASSETS / "icon.ico").write_bytes(header + entries + b"".join(images))
     (ASSETS / "icon.png").write_bytes(images[-1])
-    (ASSETS / "check.png").write_bytes(png(draw_check()))
 
 
 if __name__ == "__main__":

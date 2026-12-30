@@ -73,7 +73,7 @@ class Controller(QObject):
     # Results from worker threads. A leading int is the number of the request it belongs to.
     _entry_loaded = Signal(int, object)
     _picture_loaded = Signal(int, object)
-    _applied = Signal(object, str)
+    _applied = Signal(object, object, str)
     _apply_failed = Signal(int, object, str, str)
     _finished = Signal(int, str, str)
     _latest_checked = Signal(object, object)
@@ -85,6 +85,7 @@ class Controller(QObject):
         self.settings = settings
         self.entry: Apod | None = None
         self.latest_date: date | None = None
+        self.layout = Layout(settings.layout)  # As chosen. The desktop's is in the settings.
         self._request = 0
         self._apply_request = 0
         self._retry_apply = None
@@ -127,10 +128,6 @@ class Controller(QObject):
         self._apply_request += 1
         self._prefetch_pool.clear()
         self._pool.clear()
-
-    @property
-    def layout(self) -> Layout:
-        return Layout(self.settings.layout)
 
     @property
     def can_go_back(self) -> bool:
@@ -184,18 +181,19 @@ class Controller(QObject):
         self._retry_apply = None
         self._apply_request += 1
         request = self._apply_request
-        self._pool.start(_Task(lambda: self._apply(request, day, handles)))
+        # A layout the user is only trying out isn't theirs until they confirm it.
+        layout = Layout(self.settings.layout) if handles else self.layout
+        self._pool.start(_Task(lambda: self._apply(request, day, layout, handles)))
 
     def is_wallpaper(self, day: date) -> bool:
         return self.settings.applied_date == day.isoformat() and windows.is_wallpaper(
             self.library.cached_image(day)
         )
 
-    def set_layout(self, layout: Layout) -> None:
-        self.settings.layout = layout.value
-        self.settings.save()
-        if self.settings.applied_date:  # Leave a wallpaper we didn't set alone.
-            self._pool.start(_Task(lambda: windows.set_layout(layout)))
+    @property
+    def layout_changed(self) -> bool:
+        """Whether a layout has been chosen but not yet used on the desktop."""
+        return self.layout.value != self.settings.layout
 
     def is_favorite(self, day: date) -> bool:
         return day.isoformat() in self.settings.favorites
@@ -239,7 +237,7 @@ class Controller(QObject):
             log.exception("Could not save the picture")
             self._finished.emit(request, "error", "The picture couldn't be saved on this PC.")
 
-    def _apply(self, request: int, day: date, handles: str) -> None:
+    def _apply(self, request: int, day: date, layout: Layout, handles: str) -> None:
         def cancelled() -> bool:
             return request != self._apply_request
 
@@ -249,8 +247,8 @@ class Controller(QObject):
             with self._apply_lock:  # Quick clicks must reach the desktop in order.
                 if cancelled():
                     raise Cancelled
-                windows.set_wallpaper(path, self.layout)
-                self._applied.emit(entry, handles)
+                windows.set_wallpaper(path, layout)
+                self._applied.emit(entry, layout, handles)
         except ApodError as exc:
             self._apply_failed.emit(request, day, handles, str(exc))
         except OSError:
@@ -290,7 +288,8 @@ class Controller(QObject):
         if request == self._request:
             self.picture_ready.emit(picture)
 
-    def _on_applied(self, entry: Apod, handles: str) -> None:
+    def _on_applied(self, entry: Apod, layout: Layout, handles: str) -> None:
+        self.settings.layout = layout.value
         self.settings.applied_date = entry.date.isoformat()
         if not handles and self.latest_date:
             handles = self.latest_date.isoformat()  # The user's own choice outranks today's.

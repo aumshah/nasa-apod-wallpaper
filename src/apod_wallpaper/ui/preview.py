@@ -1,15 +1,16 @@
-"""A miniature of the desktop, showing how the wallpaper will look."""
+"""The picture, laid out as it will be on the desktop."""
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QRectF, QSize, Qt, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from .. import windows
 from ..controller import Picture
 from ..layout import Layout, place
 from . import theme
+
+BUSY_DELAY_MS = 300  # Saved pictures open sooner than this, so nothing flashes by.
 
 
 class Preview(QWidget):
@@ -20,13 +21,15 @@ class Preview(QWidget):
         self._old: tuple[Picture | None, Layout] = (None, layout)
         self._fade = 1.0
         self._busy = False
+        self._busy_timer = QTimer(self, singleShot=True, interval=BUSY_DELAY_MS)
+        self._busy_timer.timeout.connect(self._show_busy)
         self._animation = QVariantAnimation(self)
         self._animation.setStartValue(0.0)
         self._animation.setEndValue(1.0)
         self._animation.setEasingCurve(QEasingCurve.Type.InOutQuad)
         self._animation.valueChanged.connect(self._on_fade)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setMinimumSize(420, 260)
+        self.setMinimumSize(320, 180)
         self.setAccessibleName("Desktop preview")
 
     def set_picture(self, picture: Picture) -> None:
@@ -40,13 +43,21 @@ class Preview(QWidget):
         self._layout = layout
 
     def set_busy(self, busy: bool) -> None:
-        self._busy = busy
+        if busy:
+            self._busy_timer.start()
+        else:
+            self._busy_timer.stop()
+            self._busy = False
+            self.update()
+
+    def _show_busy(self) -> None:
+        self._busy = True
         self.update()
 
     def _start_fade(self) -> None:
         self._old = (self._current, self._layout)
         self._animation.stop()
-        self._animation.setDuration(450 if windows.animations_enabled() else 1)
+        self._animation.setDuration(theme.duration() or 1)
         self._animation.start()
 
     def _on_fade(self, value: float) -> None:
@@ -79,7 +90,7 @@ class Preview(QWidget):
             QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform
         )
         screen, monitors = self._screens()
-        fitted = screen.scaled(self.size() - QSize(4, 4), Qt.AspectRatioMode.KeepAspectRatio)
+        fitted = screen.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
         frame = QRectF(
             (self.width() - fitted.width()) / 2,
             (self.height() - fitted.height()) / 2,
@@ -87,7 +98,7 @@ class Preview(QWidget):
             fitted.height(),
         )
         clip = QPainterPath()
-        clip.addRoundedRect(frame, 12, 12)
+        clip.addRoundedRect(frame, theme.IMAGE_RADIUS, theme.IMAGE_RADIUS)
         painter.setClipPath(clip)
         painter.fillRect(frame, QColor("black" if self._current else theme.SURFACE))
 
@@ -116,10 +127,6 @@ class Preview(QWidget):
         elif not self._current:
             painter.setPen(QColor(theme.MUTED))
             painter.drawText(frame, Qt.AlignmentFlag.AlignCenter, "No picture yet")
-        painter.setClipping(False)
-        painter.setPen(QPen(QColor(theme.BORDER), 1.5))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRoundedRect(frame, 12, 12)
 
     @staticmethod
     def _draw(painter, frame: QRectF, screen: QSize, picture: Picture, layout: Layout) -> None:
@@ -131,10 +138,10 @@ class Preview(QWidget):
 
     @staticmethod
     def _draw_badge(painter, frame: QRectF, text: str) -> None:
-        width = painter.fontMetrics().horizontalAdvance(text) + 28
-        badge = QRectF(frame.right() - width - 14, frame.top() + 14, width, 32)
+        width = painter.fontMetrics().horizontalAdvance(text) + 2 * theme.M
+        badge = QRectF(frame.right() - width - theme.M, frame.top() + theme.M, width, 28)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(12, 15, 23, 215))
-        painter.drawRoundedRect(badge, 16, 16)
+        painter.setBrush(QColor(16, 17, 20, 220))
+        painter.drawRoundedRect(badge, theme.RADIUS, theme.RADIUS)
         painter.setPen(QColor(theme.TEXT))
         painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, text)

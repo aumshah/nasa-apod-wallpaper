@@ -6,6 +6,7 @@ import pytest
 from apod_wallpaper import windows
 from apod_wallpaper.api import Apod, ApodError, NotPublished
 from apod_wallpaper.controller import Controller
+from apod_wallpaper.layout import Layout
 from apod_wallpaper.storage import Library, Settings
 from test_storage import picture
 
@@ -43,13 +44,17 @@ class FakeNasa:
 
 @pytest.fixture
 def run(qapp, tmp_path, monkeypatch):
-    applied = []
-    monkeypatch.setattr(windows, "set_wallpaper", lambda path, layout: applied.append(path.stem))
+    applied, layouts = [], []
+    monkeypatch.setattr(
+        windows,
+        "set_wallpaper",
+        lambda path, layout: (applied.append(path.stem), layouts.append(layout)),
+    )
     controllers = []
 
     def start(nasa, **settings):
         controller = Controller(Library(nasa, tmp_path), Settings(**settings))
-        controller.applied = applied
+        controller.applied, controller.layouts = applied, layouts
         controller.notices = []
         controller.notice.connect(lambda kind, text: controller.notices.append((kind, text)))
         controllers.append(controller)
@@ -106,6 +111,24 @@ def test_wallpaper_changes_when_confirmed(run):
     assert c.applied[-1] == "2026-01-01"
     assert c.is_wallpaper(c.entry.date)
     assert c.notices[-1] == ("ok", "Set as your wallpaper")
+
+
+def test_layout_waits_for_confirmation(run):
+    nasa = FakeNasa(make(1))
+    c = run(nasa)
+    c.layout = Layout.FIT
+    c.settle()
+    assert c.layouts == [Layout.FILL]
+    assert c.layout_changed
+    nasa.entries[date(2026, 1, 2)] = make(2)
+    c.check_for_new()  # The daily update keeps to the confirmed layout.
+    c.settle()
+    assert c.layouts == [Layout.FILL, Layout.FILL]
+    c.set_wallpaper(c.entry.date)
+    c.settle()
+    assert c.layouts[-1] is Layout.FIT
+    assert c.settings.layout == "fit"
+    assert not c.layout_changed
 
 
 def test_browsing_does_not_cancel_the_daily_update(run):

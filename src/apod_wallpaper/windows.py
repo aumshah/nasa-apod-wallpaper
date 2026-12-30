@@ -134,14 +134,6 @@ def is_wallpaper(path: Path | None) -> bool:
     return path is not None and os.path.normcase(current) == os.path.normcase(path)
 
 
-def set_layout(layout: Layout) -> None:
-    if DRY_RUN:
-        log.info("Dry run: would set layout %s", layout.value)
-        return
-    with _lock, _DesktopWallpaper() as desktop:
-        desktop.set_layout(layout)
-
-
 # Start with Windows
 
 _RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -184,6 +176,28 @@ def animations_enabled() -> bool:
     enabled = wintypes.BOOL(True)
     ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(enabled), 0)
     return bool(enabled.value)
+
+
+def style_title_bar(hwnd: int, colour: str, show_title: bool = True) -> None:
+    """Paint the standard title bar in our colour. Windows 10 keeps its plain dark one."""
+    red, green, blue = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
+    if _set_window_attribute(hwnd, 35, blue << 16 | green << 8 | red) and not show_title:
+        # The window shows its own name and icon. The taskbar still uses the title.
+        options = (wintypes.DWORD * 2)(3, 3)  # WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON
+        ctypes.windll.uxtheme.SetWindowThemeAttribute(wintypes.HWND(hwnd), 1, options, 8)
+
+
+def round_corners(hwnd: int) -> None:
+    """Give a pop-up the small rounded corners of Windows 11's own menus."""
+    _set_window_attribute(hwnd, 33, 3)  # DWMWCP_ROUNDSMALL
+
+
+def _set_window_attribute(hwnd: int, attribute: int, value: int) -> bool:
+    data = wintypes.DWORD(value)
+    result = ctypes.windll.dwmapi.DwmSetWindowAttribute(
+        wintypes.HWND(hwnd), attribute, ctypes.byref(data), 4
+    )
+    return result == 0
 
 
 def register_app() -> int:

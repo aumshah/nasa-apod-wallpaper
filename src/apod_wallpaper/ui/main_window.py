@@ -1,46 +1,67 @@
 from __future__ import annotations
 
+import html
 import re
 import shutil
 from datetime import date
 
-from PySide6.QtCore import QDate, QEvent, QPoint, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QShortcut, QTextCharFormat
+from PySide6.QtCore import QDate, QEvent, QPoint, QRectF, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QColor,
+    QDesktopServices,
+    QIcon,
+    QKeySequence,
+    QPainter,
+    QShortcut,
+    QTextCharFormat,
+)
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QCalendarWidget,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
-    QPushButton,
-    QTextBrowser,
     QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
-from .. import APP_NAME
+from .. import APP_NAME, windows
 from ..api import FIRST_DATE, Apod
 from ..controller import Controller
 from ..layout import Layout
 from . import theme
-from .dialogs import FavoritesDialog, SettingsDialog, format_date, label
+from .controls import Button, Reader, Select, label, rule
+from .dialogs import FavoritesDialog, SettingsDialog, format_date
 from .preview import Preview
 
+NARROW = 1100  # Below this width, controls use their shorter forms.
 
-def button(text: str, icon: str = "", tip: str = "", name: str = "") -> QPushButton:
-    widget = QPushButton(text)
-    widget.setObjectName(name)
-    widget.setToolTip(tip)
-    widget.setAccessibleName(text or tip)
-    widget.setCursor(Qt.CursorShape.PointingHandCursor)
-    if icon:
-        widget.setIcon(theme.icon(icon))
-        if text:
-            widget.setText(f" {text}")
-    return widget
+
+class Calendar(QCalendarWidget):
+    def paintCell(self, painter, rect, day) -> None:
+        selected = day == self.selectedDate()
+        if not self.minimumDate() <= day <= self.maximumDate():
+            colour = theme.DISABLED
+        elif selected:
+            colour = theme.ON_ACCENT
+        elif day.month() != self.monthShown():
+            colour = theme.MUTED
+        else:
+            colour = theme.TEXT
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(rect, QColor(theme.RAISED))
+        if selected:
+            cell = QRectF(0, 0, 32, 28)
+            cell.moveCenter(QRectF(rect).center())
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(theme.ACCENT))
+            painter.drawRoundedRect(cell, theme.RADIUS, theme.RADIUS)
+        painter.setPen(QColor(colour))
+        painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(day.day()))
+        painter.restore()
 
 
 class CalendarPopup(QFrame):
@@ -49,28 +70,33 @@ class CalendarPopup(QFrame):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent, Qt.WindowType.Popup)
         self.setObjectName("calendar")
-        self.calendar = QCalendarWidget()
+        self.calendar = Calendar()
         self.calendar.setVerticalHeaderFormat(QCalendarWidget.VerticalHeaderFormat.NoVerticalHeader)
-        self.calendar.setMinimumSize(340, 280)
+        self.calendar.setMinimumSize(320, 272)
         plain = QTextCharFormat()
         plain.setForeground(QColor(theme.TEXT))
         for day in (Qt.DayOfWeek.Saturday, Qt.DayOfWeek.Sunday):
             self.calendar.setWeekdayTextFormat(day, plain)
         for name, icon in (("prev", "back"), ("next", "forward")):
             arrow = self.calendar.findChild(QToolButton, f"qt_calendar_{name}month")
-            arrow.setIcon(theme.icon(icon))
+            arrow.setIcon(QIcon())
+            arrow.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+            arrow.setText(theme.GLYPHS[icon])
+            family = theme.icon_font().family()
+            arrow.setStyleSheet(f"font-family: '{family}'; font-size: 12px;")
         self.calendar.clicked.connect(self._pick)
         self.calendar.activated.connect(self._pick)
         box = QVBoxLayout(self)
-        box.setContentsMargins(8, 8, 8, 8)
+        box.setContentsMargins(theme.S, theme.S, theme.S, theme.S)
         box.addWidget(self.calendar)
+        windows.round_corners(int(self.winId()))
 
     def open_at(self, anchor: QWidget, current: date, latest: date) -> None:
         self.calendar.setDateRange(QDate(FIRST_DATE), QDate(latest))
         self.calendar.setSelectedDate(QDate(current))
         self.adjustSize()
         # Open upwards: the button sits near the bottom of the window.
-        self.move(anchor.mapToGlobal(QPoint(0, -self.height() - 6)))
+        self.move(anchor.mapToGlobal(QPoint(0, -self.height() - theme.XS)))
         self.show()
         self.calendar.setFocus()
 
@@ -88,23 +114,25 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.controller = controller
         self.setWindowTitle(APP_NAME)
-        self.resize(1200, 740)
-        self.setMinimumSize(960, 600)
+        self.resize(1240, 640)
+        self.setMinimumSize(880, 480)
+        theme.match_title_bar(self, show_title=False)
 
         root = QWidget()
         self.setCentralWidget(root)
-        box = QVBoxLayout(root)
-        box.setContentsMargins(22, 14, 22, 20)
-        box.setSpacing(14)
-        box.addLayout(self._build_header())
+        self.panel = self._build_panel()
         body = QHBoxLayout()
-        body.setSpacing(20)
+        body.setSpacing(0)
         body.addLayout(self._build_stage(), 1)
-        body.addWidget(self._build_panel())
+        body.addWidget(self.panel)
+        box = QVBoxLayout(root)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        box.addLayout(self._build_header())
         box.addLayout(body, 1)
 
         self._notice_timer = QTimer(self, singleShot=True)
-        self._notice_timer.timeout.connect(lambda: self._show_notice("", ""))
+        self._notice_timer.timeout.connect(self._clear_notice)
         self._add_shortcuts()
 
         controller.entry_changed.connect(self._show_entry)
@@ -113,20 +141,23 @@ class MainWindow(QMainWindow):
         controller.notice.connect(self._show_notice)
         controller.favorites_changed.connect(self._update_heart)
         controller.wallpaper_changed.connect(lambda _entry: self._update_controls())
+        self._clear_notice()
         self._update_controls()
 
     # Construction
 
     def _build_header(self) -> QHBoxLayout:
         logo = QLabel()
-        logo.setPixmap(theme.app_icon().pixmap(26, 26))
-        favorites = button("Favorites", "heart", name="quiet")
+        logo.setPixmap(theme.app_icon().pixmap(20, 20))
+        favorites = Button("Favorites", "heart", kind="quiet")
         favorites.clicked.connect(lambda: FavoritesDialog(self.controller, self).exec())
-        settings = button("Settings", "settings", name="quiet")
+        settings = Button("Settings", "settings", kind="quiet")
         settings.clicked.connect(self.open_settings)
         row = QHBoxLayout()
-        row.setSpacing(10)
+        row.setContentsMargins(theme.XL, 0, theme.M, theme.S)
+        row.setSpacing(theme.XS)
         row.addWidget(logo)
+        row.addSpacing(theme.XS)
         row.addWidget(label(APP_NAME, "brand", wrap=False))
         row.addStretch()
         row.addWidget(favorites)
@@ -137,105 +168,110 @@ class MainWindow(QMainWindow):
         c = self.controller
         self.preview = Preview(c.layout)
 
-        self.back = button("", "back", "Previous day (Left arrow)")
+        self.back = Button("", "back", "Previous day (Left arrow)", "quiet")
         self.back.clicked.connect(c.previous)
-        self.forward = button("", "forward", "Next day (Right arrow)")
+        self.forward = Button("", "forward", "Next day (Right arrow)", "quiet")
         self.forward.clicked.connect(c.next)
-        self.pick = button("Choose a date", "calendar", "Choose a date")
+        self.pick = Button("Choose a date", "calendar", "Choose a date")
         self.pick.clicked.connect(self._open_calendar)
-        self.today = button("Today", tip="Go to the newest picture (Home)")
+        self.today = Button("Today", tip="Go to the newest picture (Home)", kind="quiet")
         self.today.clicked.connect(c.go_to_today)
         self.calendar = CalendarPopup(self)
         self.calendar.picked.connect(lambda day: c.show(day))
-        for b in (self.back, self.forward):
-            b.setFixedWidth(48)
 
-        nav = QHBoxLayout()
-        nav.setSpacing(8)
-        nav.addWidget(self.back)
-        nav.addWidget(self.pick)
-        nav.addWidget(self.forward)
-        nav.addWidget(self.today)
-        nav.addStretch()
-        self.set_button = button("Set as wallpaper", tip="Use this picture (W)", name="primary")
-        self.set_button.clicked.connect(self._set_wallpaper)
-        nav.addWidget(self.set_button)
-
-        layouts = QHBoxLayout()
-        layouts.setSpacing(6)
-        layouts.addWidget(label("Layout", "muted", wrap=False))
-        group = QButtonGroup(self)
+        self.layout_name = label("Layout", "secondary", wrap=False)
+        self.layouts = Select()
+        self.layouts.setAccessibleName("Wallpaper layout")
+        self.layouts.setToolTip("How the picture fits your screen")
         for layout in Layout:
-            b = button(layout.label, tip=layout.hint, name="layout")
-            b.setCheckable(True)
-            b.setChecked(layout is c.layout)
-            b.clicked.connect(lambda _=False, chosen=layout: self._choose_layout(chosen))
-            group.addButton(b)
-            layouts.addWidget(b)
-        layouts.addStretch()
+            self.layouts.addItem(layout.label, layout)
+        self.layouts.setCurrentIndex(self.layouts.findData(c.layout))
+        self.layouts.activated.connect(
+            lambda index: self._choose_layout(self.layouts.itemData(index))
+        )
+        self.set_button = Button("Set as wallpaper", tip="Use this picture (W)", kind="primary")
+        self.set_button.clicked.connect(self._set_wallpaper)
+        self.watch = Button("Watch the video", "play", "Opens in your browser", "primary")
+        self.watch.clicked.connect(self._watch)
+        self.watch.hide()
+        self.set_button.reserve("Set as wallpaper", "Current wallpaper", "Apply layout")
 
-        self.notice = label("", "muted")
-        self.retry = button("Try again")
+        controls = QHBoxLayout()
+        controls.setSpacing(theme.XS)
+        for widget in (self.back, self.pick, self.forward, self.today):
+            controls.addWidget(widget)
+        controls.addStretch()
+        controls.addWidget(self.layout_name)
+        controls.addSpacing(theme.XS)
+        controls.addWidget(self.layouts)
+        controls.addSpacing(theme.XS)
+        controls.addWidget(self.set_button)
+        controls.addWidget(self.watch)
+
+        self.notice = label("", "caption")
+        self.notice.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        self.retry = Button("Try again")
         self.retry.clicked.connect(c.retry)
         self.retry.hide()
-        status = QHBoxLayout()
+        caption = QWidget()
+        caption.setFixedHeight(theme.CONTROL_HEIGHT)
+        status = QHBoxLayout(caption)
+        status.setContentsMargins(0, 0, 0, 0)
+        status.setSpacing(theme.M)
         status.addWidget(self.notice, 1)
         status.addWidget(self.retry)
-        holder = QWidget()
-        holder.setFixedHeight(40)
-        status.setContentsMargins(0, 0, 0, 0)
-        holder.setLayout(status)
 
         box = QVBoxLayout()
-        box.setSpacing(10)
+        box.setContentsMargins(theme.XL, 0, theme.XL, theme.S)
+        box.setSpacing(0)
         box.addWidget(self.preview, 1)
-        box.addWidget(holder)
-        box.addLayout(nav)
-        box.addLayout(layouts)
+        box.addSpacing(theme.L)
+        box.addLayout(controls)
+        box.addSpacing(theme.XS)
+        box.addWidget(caption)
         return box
 
     def _build_panel(self) -> QFrame:
         self.date = label("", "date")
         self.title = label("Finding today's picture…", "title")
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
         self.title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.credit = label("", "credit")
         self.credit.setOpenExternalLinks(True)
-        self.explanation = QTextBrowser()
+        self.explanation = Reader()
         self.explanation.setObjectName("explanation")
-        self.explanation.setOpenLinks(False)
         self.explanation.anchorClicked.connect(self._follow)
-        self.explanation.document().setDocumentMargin(0)
         self.explanation.setAccessibleName("Explanation")
 
-        self.watch = button("Watch the video", "play", name="primary")
-        self.watch.setIcon(theme.icon("play", "#0b1020"))
-        self.watch.clicked.connect(self._watch)
-        self.watch.hide()
-        self.heart = button("", "heart", "Add to favorites (F)")
+        self.heart = Button("", "heart", "Add to favorites (F)", "quiet")
         self.heart.clicked.connect(self._toggle_favorite)
-        self.save = button("Save picture", "save", "Save a copy of this picture (Ctrl+S)")
+        self.save = Button("Save picture", "save", "Save a copy of this picture (Ctrl+S)")
         self.save.clicked.connect(self._save_picture)
-        self.web = button("View on NASA", "globe", "Open this picture's page in your browser")
+        self.web = Button("View on NASA", "globe", "Open this picture's page in your browser")
         self.web.clicked.connect(self._open_page)
+
+        heading = QVBoxLayout()
+        heading.setContentsMargins(theme.XL, theme.L, theme.XL, theme.L)
+        heading.setSpacing(theme.XS)
+        heading.addWidget(self.date)
+        heading.addWidget(self.title)
+        heading.addWidget(self.credit)
         actions = QHBoxLayout()
-        actions.setSpacing(8)
-        actions.addWidget(self.heart)
+        actions.setContentsMargins(theme.L, theme.M, theme.L, theme.M)
+        actions.setSpacing(theme.S)
         actions.addWidget(self.save, 1)
         actions.addWidget(self.web, 1)
+        actions.addWidget(self.heart)
 
         panel = QFrame()
         panel.setObjectName("panel")
-        panel.setFixedWidth(390)
         box = QVBoxLayout(panel)
-        box.setContentsMargins(22, 20, 16, 20)
-        box.setSpacing(8)
-        box.addWidget(self.date)
-        box.addWidget(self.title)
-        box.addWidget(self.credit)
-        box.addSpacing(4)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.setSpacing(0)
+        box.addLayout(heading)
+        box.addWidget(rule())
         box.addWidget(self.explanation, 1)
-        box.addSpacing(4)
-        box.addWidget(self.watch)
+        box.addWidget(rule())
         box.addLayout(actions)
         return panel
 
@@ -255,14 +291,13 @@ class MainWindow(QMainWindow):
     def _show_entry(self, entry: Apod) -> None:
         self.date.setText(format_date(entry.date))
         self.title.setText(entry.title)
-        style = f"<style>a {{ color: {theme.ACCENT}; text-decoration: none; }}</style>"
+        style = f"<style>a {{ color: {theme.LINK}; text-decoration: none; }}</style>"
         credit = entry.credit and f"{style}Credit: {entry.credit}"
         self.credit.setText(credit)
         self.credit.setVisible(bool(credit))
-        text = f'{style}<div style="line-height: 125%">{entry.explanation}</div>'
         if self.explanation.property("day") != entry.date.isoformat():
             self.explanation.setProperty("day", entry.date.isoformat())
-            self.explanation.setHtml(text)
+            self.explanation.set_text(entry.explanation)
         self.watch.setVisible(not entry.is_image)
         self._update_controls()
 
@@ -273,18 +308,31 @@ class MainWindow(QMainWindow):
     def _set_busy(self, busy: bool) -> None:
         self.preview.set_busy(busy)
         if busy:
-            self._show_notice("", "")
+            self._clear_notice()
 
     def _show_notice(self, kind: str, text: str) -> None:
         self._notice_timer.stop()
-        colour = {"ok": theme.OK, "error": theme.ERROR}.get(kind, theme.MUTED)
-        self.notice.setStyleSheet(f"color: {colour};")
-        self.notice.setText(text)
+        colour = {"ok": theme.TEXT, "error": theme.ERROR}.get(kind, theme.SECONDARY)
+        text = html.escape(text)
+        if glyph := {"ok": "check", "error": "error"}.get(kind):
+            tint = theme.ACCENT if kind == "ok" else theme.ERROR
+            family = theme.icon_font().family()
+            text = (
+                f"<span style=\"font-family: '{family}'; color: {tint}\">"
+                f"{theme.GLYPHS[glyph]}</span>&nbsp;&nbsp;{text}"
+            )
+        self.notice.setText(f'<span style="color: {colour}">{text}</span>')
         self.retry.setVisible(kind == "error")
         if kind == "error" and not self.controller.entry:
             self.title.setText("No picture yet")
         if kind == "ok":
             self._notice_timer.start(4000)
+
+    def _clear_notice(self) -> None:
+        """Go back to describing the chosen layout."""
+        self._notice_timer.stop()
+        self.notice.setText(html.escape(self.controller.layout.hint))
+        self.retry.hide()
 
     def _update_controls(self) -> None:
         c = self.controller
@@ -295,17 +343,29 @@ class MainWindow(QMainWindow):
             widget.setEnabled(entry is not None)
         self.save.setEnabled(entry is not None and bool(c.library.cached_image(entry.date)))
         in_use = entry is not None and c.is_wallpaper(entry.date)
-        self.set_button.setText("Current wallpaper" if in_use else "Set as wallpaper")
+        if in_use and c.layout_changed:
+            text, in_use = "Apply layout", False
+        else:
+            text = "Current wallpaper" if in_use else "Set as wallpaper"
+        self.set_button.setText(text)
+        self.set_button.setAccessibleName(text)
         self.set_button.setEnabled(entry is not None and not in_use)
         self.set_button.setVisible(entry is None or entry.is_image)
-        if entry:
-            self.pick.setText(f" {format_date(entry.date)}")
+        self._update_date()
         self._update_heart()
+
+    def _update_date(self) -> None:
+        def text(day: date) -> str:
+            return format_date(day, short=self.width() < NARROW)
+
+        if entry := self.controller.entry:
+            self.pick.setText(text(entry.date))
+        self.pick.reserve("Choose a date", *(text(date(2000, m, 28)) for m in range(1, 13)))
 
     def _update_heart(self) -> None:
         entry = self.controller.entry
         liked = entry is not None and self.controller.is_favorite(entry.date)
-        self.heart.setIcon(theme.icon("heart-full", theme.HEART) if liked else theme.icon("heart"))
+        self.heart.set_glyph(*(("heart-full", theme.ACCENT) if liked else ("heart",)))
         tip = "Remove from favorites (F)" if liked else "Add to favorites (F)"
         self.heart.setToolTip(tip)
         self.heart.setAccessibleName(tip)
@@ -317,8 +377,9 @@ class MainWindow(QMainWindow):
 
     def _choose_layout(self, layout: Layout) -> None:
         self.preview.set_layout(layout)
-        self.controller.set_layout(layout)
-        self._show_notice("", layout.hint)
+        self.controller.layout = layout
+        self._clear_notice()
+        self._update_controls()
 
     def _open_calendar(self) -> None:
         latest = self.controller.latest_date or date.today()
@@ -331,8 +392,10 @@ class MainWindow(QMainWindow):
             self.controller.set_wallpaper(self.controller.entry.date)
 
     def _toggle_favorite(self) -> None:
-        if self.controller.entry:
-            self.controller.toggle_favorite(self.controller.entry.date)
+        if entry := self.controller.entry:
+            self.controller.toggle_favorite(entry.date)
+            added = self.controller.is_favorite(entry.date)
+            self._show_notice("ok", "Added to favorites" if added else "Removed from favorites")
 
     def _save_picture(self) -> None:
         entry = self.controller.entry
@@ -371,6 +434,15 @@ class MainWindow(QMainWindow):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.panel.setFixedWidth(max(300, min(400, round(self.width() * 0.3))))
+        wide = self.width() >= NARROW
+        self.layout_name.setVisible(wide)
+        self.save.set_glyph("save" if wide else "")
+        self.web.set_glyph("globe" if wide else "")
+        self._update_date()
 
     def changeEvent(self, event) -> None:
         super().changeEvent(event)

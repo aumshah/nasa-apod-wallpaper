@@ -34,6 +34,7 @@ class Tray(QObject):
         self._icon = QSystemTrayIcon(theme.app_icon(), self)
         self._icon.setToolTip(APP_NAME)
         self._menu = QMenu()
+        windows.round_corners(int(self._menu.winId()))
         self._name = self._menu.addAction(APP_NAME)
         self._name.setEnabled(False)
         self._menu.addSeparator()
@@ -138,10 +139,7 @@ def main() -> int:
     server.listen(SERVER_NAME)
 
     QImageReader.setAllocationLimit(1024)
-    app.setStyle("Fusion")
-    app.setPalette(theme.palette())
-    app.setStyleSheet(theme.STYLE)
-    app.setWindowIcon(theme.app_icon())
+    theme.apply(app)
 
     library = Library(ApodClient())
     _set_up_logging(library)
