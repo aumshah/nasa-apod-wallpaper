@@ -56,8 +56,8 @@ def test_nothing_is_announced_when_turned_off_or_open(setup):
 
 def test_selecting_the_notification_opens_that_picture(setup, monkeypatch):
     shown = []
-    monkeypatch.setattr(setup.c, "show", lambda day, apply=True: shown.append((day, apply)))
+    monkeypatch.setattr(setup.c, "show", shown.append)
     setup.c.latest_found.emit(make(1))
     setup.tray._icon.messageClicked.emit()
-    assert shown == [(date(2026, 1, 1), False)]
+    assert shown == [date(2026, 1, 1)]
     assert setup.window.revealed == 1

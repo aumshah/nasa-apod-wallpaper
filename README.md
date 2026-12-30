@@ -21,7 +21,8 @@ There is no account to create and no API key to find.
 - **Daily pictures:** your wallpaper updates by itself when a new picture is published.
 - **A daily introduction:** a notification tells you what today's picture is. Select it to read more.
 - **The story behind each one:** read the official explanation, written by professional astronomers.
-- **Every day since 1995:** use the arrows or pick a date. Your wallpaper fades to the new picture.
+- **Every day since 1995:** browse with the arrows or pick a date. Your wallpaper only
+  changes when you select **Set as wallpaper**, and it fades smoothly.
 - **Your choice of layout:** Fill, Fit, Stretch, Center, Tile or Span, with a live preview.
 - **Favorites:** keep the pictures you love and return to them in one click.
 - **Out of your way:** it runs quietly by the clock, and pictures you've seen work offline.
@@ -47,10 +48,10 @@ Actions, and you can check that your download is the same file:
 
 ```powershell
 # Compare the result with SHA256SUMS.txt in the release
-Get-FileHash .\APOD-Wallpaper-Setup-1.0.0.exe
+Get-FileHash .\APOD-Wallpaper-Setup-1.1.0.exe
 
 # Or, with the GitHub CLI, verify where it was built
-gh attestation verify .\APOD-Wallpaper-Setup-1.0.0.exe --repo aumshah/nasa-apod-wallpaper
+gh attestation verify .\APOD-Wallpaper-Setup-1.1.0.exe --repo aumshah/nasa-apod-wallpaper
 ```
 
 ## Keyboard shortcuts
@@ -59,6 +60,7 @@ gh attestation verify .\APOD-Wallpaper-Setup-1.0.0.exe --repo aumshah/nasa-apod-
 | --- | --- |
 | <kbd>←</kbd> / <kbd>→</kbd> | Previous or next day |
 | <kbd>Home</kbd> | Today's picture |
+| <kbd>W</kbd> | Set the picture as your wallpaper |
 | <kbd>F</kbd> | Add to or remove from favorites |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save a copy of the picture |
 

@@ -171,7 +171,7 @@ class FavoritesDialog(QDialog):
         self.list.setMovement(QListWidget.Movement.Static)
         self.list.setWordWrap(True)
         self.list.setAccessibleName("Favorite pictures")
-        self.list.itemActivated.connect(self._use)
+        self.list.itemActivated.connect(self._view)
         self.list.currentItemChanged.connect(self._update_buttons)
         self.empty = label(
             "No favorites yet. Select the heart next to a picture to save it here.", "muted"
@@ -179,6 +179,8 @@ class FavoritesDialog(QDialog):
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.remove = QPushButton("Remove")
         self.remove.clicked.connect(self._remove)
+        self.view = QPushButton("View")
+        self.view.clicked.connect(lambda: self._view(self.list.currentItem()))
         self.use = QPushButton("Set as wallpaper")
         self.use.setObjectName("primary")
         self.use.clicked.connect(lambda: self._use(self.list.currentItem()))
@@ -191,6 +193,7 @@ class FavoritesDialog(QDialog):
         row = QHBoxLayout()
         row.addStretch()
         row.addWidget(self.remove)
+        row.addWidget(self.view)
         row.addWidget(self.use)
         box.addLayout(row)
         self._fill()
@@ -220,11 +223,22 @@ class FavoritesDialog(QDialog):
     def _update_buttons(self, *_args) -> None:
         selected = self.list.currentItem() is not None
         self.remove.setEnabled(selected)
-        self.use.setEnabled(selected)
+        self.view.setEnabled(selected)
+        entry = selected and self._controller.library.cached_entry(
+            self.list.currentItem().data(Qt.ItemDataRole.UserRole)
+        )
+        self.use.setEnabled(selected and (not entry or entry.is_image))
+
+    def _view(self, item: QListWidgetItem | None) -> None:
+        if item:
+            self._controller.show(item.data(Qt.ItemDataRole.UserRole))
+            self.accept()
 
     def _use(self, item: QListWidgetItem | None) -> None:
         if item:
-            self._controller.show(item.data(Qt.ItemDataRole.UserRole))
+            day = item.data(Qt.ItemDataRole.UserRole)
+            self._controller.show(day)
+            self._controller.set_wallpaper(day)
             self.accept()
 
     def _remove(self) -> None:

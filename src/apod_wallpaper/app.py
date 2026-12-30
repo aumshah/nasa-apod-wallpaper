@@ -37,13 +37,10 @@ class Tray(QObject):
         self._name = self._menu.addAction(APP_NAME)
         self._name.setEnabled(False)
         self._menu.addSeparator()
-        self._back = self._menu.addAction("Previous day", controller.previous)
-        self._forward = self._menu.addAction("Next day", controller.next)
-        self._menu.addAction("Today's picture", controller.go_to_today)
-        self._menu.addSeparator()
         self._menu.addAction("Open", window.reveal)
+        self._menu.addAction("Today's picture", self._open_today)
+        self._menu.addSeparator()
         self._menu.addAction("Quit", app.quit)
-        self._menu.aboutToShow.connect(self._refresh)
         self._icon.setContextMenu(self._menu)
         self._icon.activated.connect(
             lambda reason: (
@@ -56,9 +53,9 @@ class Tray(QObject):
         window.hidden_to_tray.connect(self._explain_once)
         self._icon.show()
 
-    def _refresh(self) -> None:
-        self._back.setEnabled(self._controller.can_go_back)
-        self._forward.setEnabled(self._controller.can_go_forward)
+    def _open_today(self) -> None:
+        self._controller.go_to_today()
+        self._window.reveal()
 
     def _on_wallpaper(self, entry) -> None:
         self._icon.setToolTip(f"{APP_NAME}\n{entry.title}"[:120])
@@ -85,7 +82,7 @@ class Tray(QObject):
         entry, self._announced = self._announced, None
         current = self._controller.entry
         if entry and (current is None or current.date != entry.date):
-            self._controller.show(entry.date, apply=False)
+            self._controller.show(entry.date)
         self._window.reveal()
 
     def _explain_once(self) -> None:

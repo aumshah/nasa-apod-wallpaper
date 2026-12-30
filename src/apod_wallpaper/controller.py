@@ -70,10 +70,11 @@ class Controller(QObject):
     favorites_changed = Signal()
     latest_found = Signal(object)  # Apod, after every successful check
 
-    # Results from worker threads. Each starts with the number of the request it belongs to.
+    # Results from worker threads. A leading int is the number of the request it belongs to.
     _entry_loaded = Signal(int, object)
     _picture_loaded = Signal(int, object)
-    _applied = Signal(int, object)
+    _applied = Signal(object, str)
+    _apply_failed = Signal(int, object, str, str)
     _finished = Signal(int, str, str)
     _latest_checked = Signal(object, object)
     _latest_failed = Signal(str)
@@ -85,6 +86,8 @@ class Controller(QObject):
         self.entry: Apod | None = None
         self.latest_date: date | None = None
         self._request = 0
+        self._apply_request = 0
+        self._retry_apply = None
         self._last_action = self.go_to_today
         self._checking = False
         self._user_waiting = False
@@ -99,6 +102,7 @@ class Controller(QObject):
         self._entry_loaded.connect(self._on_entry)
         self._picture_loaded.connect(self._on_picture)
         self._applied.connect(self._on_applied)
+        self._apply_failed.connect(self._on_apply_failed)
         self._finished.connect(self._on_finished)
         self._latest_checked.connect(self._on_latest)
         self._latest_failed.connect(self._on_latest_failed)
@@ -112,7 +116,7 @@ class Controller(QObject):
         """Show the current wallpaper's entry, then look for a new picture."""
         applied = self.settings.applied_date
         if applied and self.library.cached_entry(date.fromisoformat(applied)):
-            self.show(date.fromisoformat(applied), apply=False)
+            self.show(date.fromisoformat(applied))
         else:
             self._show_after_check = True
         self.check_for_new()
@@ -120,6 +124,7 @@ class Controller(QObject):
     def stop(self) -> None:
         self._timer.stop()
         self._request += 1
+        self._apply_request += 1
         self._prefetch_pool.clear()
         self._pool.clear()
 
@@ -154,20 +159,37 @@ class Controller(QObject):
         self.check_for_new()
 
     def retry(self) -> None:
+        if self._retry_apply:
+            self._retry_apply()
         self._last_action()
 
-    def show(self, day: date, direction: int = 0, apply: bool = True, note: str = "") -> None:
-        """Load a day's entry and picture and, if `apply`, make it the wallpaper.
+    def show(self, day: date, direction: int = 0, note: str = "") -> None:
+        """Load a day's entry and picture for viewing. The wallpaper isn't changed.
 
-        `note` is shown once everything has loaded, if there is nothing else to say.
+        `note` is shown once everything has loaded.
         """
-        self._last_action = lambda: self.show(day, direction, apply, note)
+        self._last_action = lambda: self.show(day, direction, note)
         self._show_after_check = False
         self._request += 1
         request = self._request
         latest = max(self._latest_or_guess(), day if not direction else FIRST_DATE)
         self.busy_changed.emit(True)
-        self._pool.start(_Task(lambda: self._load(request, day, direction, latest, apply, note)))
+        self._pool.start(_Task(lambda: self._load(request, day, direction, latest, note)))
+
+    def set_wallpaper(self, day: date, handles: str = "") -> None:
+        """Make a day's picture the wallpaper, whatever is being viewed meanwhile.
+
+        `handles` is the date of the daily update this completes, if any.
+        """
+        self._retry_apply = None
+        self._apply_request += 1
+        request = self._apply_request
+        self._pool.start(_Task(lambda: self._apply(request, day, handles)))
+
+    def is_wallpaper(self, day: date) -> bool:
+        return self.settings.applied_date == day.isoformat() and windows.is_wallpaper(
+            self.library.cached_image(day)
+        )
 
     def set_layout(self, layout: Layout) -> None:
         self.settings.layout = layout.value
@@ -197,9 +219,7 @@ class Controller(QObject):
 
     # Worker threads
 
-    def _load(
-        self, request: int, day: date, direction: int, latest: date, apply: bool, note: str
-    ) -> None:
+    def _load(self, request: int, day: date, direction: int, latest: date, note: str) -> None:
         def cancelled() -> bool:
             return request != self._request
 
@@ -210,30 +230,33 @@ class Controller(QObject):
             self._entry_loaded.emit(request, entry)
             path = self.library.image(entry, cancelled)
             self._picture_loaded.emit(request, load_picture(entry.date, path))
-            if apply and not entry.is_image:
-                text = "This day features a video, so your wallpaper stays as it was."
-                self._finished.emit(request, "info", text)
-            elif apply:
-                self._apply(request, entry, path, cancelled)
-                self._finished.emit(request, "ok", "Set as your wallpaper")
-            else:
-                self._finished.emit(request, "info" if note else "", note)
+            self._finished.emit(request, "info", note)
         except NotPublished as exc:
             self._finished.emit(request, "info", str(exc))
         except ApodError as exc:
             self._finished.emit(request, "error", str(exc))
         except OSError:
-            log.exception("Could not save or apply the picture")
-            self._finished.emit(
-                request, "error", "Windows couldn't set this picture. Please try again."
-            )
+            log.exception("Could not save the picture")
+            self._finished.emit(request, "error", "The picture couldn't be saved on this PC.")
 
-    def _apply(self, request: int, entry: Apod, path, cancelled) -> None:
-        with self._apply_lock:  # Quick clicks must reach the desktop in order.
-            if cancelled():
-                raise Cancelled
-            windows.set_wallpaper(path, self.layout)
-            self._applied.emit(request, entry)
+    def _apply(self, request: int, day: date, handles: str) -> None:
+        def cancelled() -> bool:
+            return request != self._apply_request
+
+        try:
+            entry = self.library.entry(day)
+            path = self.library.image(entry, cancelled)
+            with self._apply_lock:  # Quick clicks must reach the desktop in order.
+                if cancelled():
+                    raise Cancelled
+                windows.set_wallpaper(path, self.layout)
+                self._applied.emit(entry, handles)
+        except ApodError as exc:
+            self._apply_failed.emit(request, day, handles, str(exc))
+        except OSError:
+            log.exception("Could not set the wallpaper")
+            text = "Windows couldn't set this picture. Please try again."
+            self._apply_failed.emit(request, day, handles, text)
 
     def _check_latest(self) -> None:
         try:
@@ -267,17 +290,30 @@ class Controller(QObject):
         if request == self._request:
             self.picture_ready.emit(picture)
 
-    def _on_applied(self, _request: int, entry: Apod) -> None:
-        # Recorded even if the user has moved on: the desktop really did change.
+    def _on_applied(self, entry: Apod, handles: str) -> None:
         self.settings.applied_date = entry.date.isoformat()
+        if not handles and self.latest_date:
+            handles = self.latest_date.isoformat()  # The user's own choice outranks today's.
+        self.settings.last_auto_date = max(self.settings.last_auto_date, handles)
         self.settings.save()
         self.wallpaper_changed.emit(entry)
+        if self.latest_date is None or entry.date.isoformat() == handles or self._is_shown(entry):
+            self.notice.emit("ok", "Set as your wallpaper")
+
+    def _is_shown(self, entry: Apod) -> bool:
+        return self.entry is not None and self.entry.date == entry.date
+
+    def _on_apply_failed(self, request: int, day: date, handles: str, text: str) -> None:
+        if request == self._apply_request:
+            self._retry_apply = lambda: self.set_wallpaper(day, handles)
+            self.notice.emit("error", text)
 
     def _on_finished(self, request: int, kind: str, text: str) -> None:
         if request != self._request:
             return
         self.busy_changed.emit(False)
-        self.notice.emit(kind, text)
+        if text:  # Showing the entry already cleared the last notice.
+            self.notice.emit(kind, text)
         if kind != "error" and self.entry:
             self._prefetch(self.entry.date - timedelta(days=1))
         keep = {*self.settings.favorites, self.settings.applied_date}
@@ -305,45 +341,28 @@ class Controller(QObject):
         show, self._show_after_check = self._show_after_check, False
 
         handled = self.settings.last_auto_date
-        is_new = latest.date.isoformat() > handled
-        update = asked or (self.settings.auto_update and is_new)
-        if update:
-            self.settings.last_auto_date = latest.date.isoformat()
-            self.settings.save()
-
+        today = latest.date.isoformat()
+        update = self.settings.auto_update and today > handled
+        # Don't turn the page on someone who is looking at a different picture.
+        browsing = self.entry is not None and not self.is_wallpaper(self.entry.date)
+        note = ""
         if update and latest.is_image:
-            self.show(latest.date)
+            self.set_wallpaper(latest.date, handles=today)
         elif update:
             # Only use the older picture if the daily update hasn't been past it already.
             if still and (not self.settings.applied_date or still.date.isoformat() > handled):
-                note = f"Today's APOD is a video. Your wallpaper is “{still.title}” instead."
-                self.show(latest.date, apply=False, note=note)
-                self._apply_quietly(still)
+                note = f"Today's APOD is a video, so your wallpaper is “{still.title}”."
+                self.set_wallpaper(still.date, handles=today)
             else:
                 note = "Today's APOD is a video, so your wallpaper stays as it was."
-                self.show(latest.date, apply=False, note=note)
-        elif show:
-            self.show(latest.date, apply=False)
+                self.settings.last_auto_date = today
+                self.settings.save()
+
+        if asked or show or (update and not browsing):
+            self.show(latest.date, note=note)
         elif self.entry:
             self.entry_changed.emit(self.entry)  # Refresh the arrows now the newest is known.
         self.latest_found.emit(latest)
-
-    def _apply_quietly(self, entry: Apod) -> None:
-        """Set a wallpaper without changing which entry is on show."""
-        request = self._request
-
-        def cancelled() -> bool:
-            return request != self._request
-
-        def work() -> None:
-            try:
-                path = self.library.image(entry, cancelled)
-                self._apply(request, entry, path, cancelled)
-            except (ApodError, OSError):
-                log.exception("Could not apply the most recent still picture")
-                self._finished.emit(request, "error", "The wallpaper couldn't be changed.")
-
-        self._pool.start(_Task(work))
 
     def _on_latest_failed(self, text: str) -> None:
         self._checking = False

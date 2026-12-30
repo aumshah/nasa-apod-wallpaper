@@ -60,6 +60,7 @@ QPushButton#primary {{ background: {ACCENT}; color: #0b1020; border-color: {ACCE
                        font-weight: 600; }}
 QPushButton#primary:hover {{ background: #98b8ff; }}
 QPushButton#primary:focus {{ border-color: white; }}
+QPushButton#primary:disabled {{ background: {SURFACE}; color: {MUTED}; border-color: {BORDER}; }}
 QPushButton#quiet {{ background: transparent; border-color: transparent; }}
 QPushButton#quiet:hover {{ background: {RAISED}; }}
 QPushButton#quiet:focus {{ border-color: {ACCENT}; }}

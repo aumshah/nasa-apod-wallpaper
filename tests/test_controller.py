@@ -80,16 +80,59 @@ def test_first_run_sets_todays_picture(run):
     assert not c.can_go_forward
 
 
-def test_arrows_set_the_wallpaper_and_skip_missing_days(run):
+def test_browsing_never_changes_the_wallpaper(run):
     c = run(FakeNasa(make(1), make(4), make(5)))
     c.previous()
     c.settle()
     c.previous()
     c.settle()
-    assert c.applied == ["2026-01-05", "2026-01-04", "2026-01-01"]
+    assert c.entry.date.day == 1  # Days without a picture are skipped.
     c.next()
     c.settle()
-    assert c.applied[-1] == "2026-01-04"
+    assert c.entry.date.day == 4
+    c.go_to_today()
+    c.settle()
+    assert c.entry.date.day == 5
+    assert c.applied == ["2026-01-05"]
+
+
+def test_wallpaper_changes_when_confirmed(run):
+    c = run(FakeNasa(make(1), make(2)))
+    c.previous()
+    c.settle()
+    assert not c.is_wallpaper(c.entry.date)
+    c.set_wallpaper(c.entry.date)
+    c.settle()
+    assert c.applied[-1] == "2026-01-01"
+    assert c.is_wallpaper(c.entry.date)
+    assert c.notices[-1] == ("ok", "Set as your wallpaper")
+
+
+def test_browsing_does_not_cancel_the_daily_update(run):
+    nasa = FakeNasa(make(1), make(2))
+    c = run(nasa)
+    c.previous()
+    c.settle()
+    nasa.entries[date(2026, 1, 3)] = make(3)
+    c.check_for_new()
+    c.settle()
+    assert c.applied[-1] == "2026-01-03"
+    assert c.entry.date.day == 1  # The page being read stays put.
+
+
+def test_failed_daily_update_is_tried_again(run, monkeypatch):
+    def fail(path, layout):
+        raise OSError
+
+    working = windows.set_wallpaper
+    monkeypatch.setattr(windows, "set_wallpaper", fail)
+    c = run(FakeNasa(make(1)))
+    assert c.settings.last_auto_date == ""
+    assert c.notices[-1][0] == "error"
+    monkeypatch.setattr(windows, "set_wallpaper", working)
+    c.check_for_new()
+    c.settle()
+    assert c.applied == ["2026-01-01"]
 
 
 def test_daily_update_off_leaves_the_desktop_alone(run):
@@ -101,7 +144,7 @@ def test_daily_update_off_leaves_the_desktop_alone(run):
 def test_chosen_picture_survives_until_a_new_one_is_published(run):
     nasa = FakeNasa(make(1), make(2))
     c = run(nasa)
-    c.previous()
+    c.set_wallpaper(date(2026, 1, 1))
     c.settle()
     c.check_for_new()
     c.settle()
@@ -119,14 +162,6 @@ def test_video_day_uses_the_most_recent_still(run):
     assert "Day 2" in c.notices[-1][1]
 
 
-def test_browsing_to_a_video_keeps_the_wallpaper(run):
-    c = run(FakeNasa(make(1, "video"), make(2)))
-    c.previous()
-    c.settle()
-    assert c.applied == ["2026-01-02"]
-    assert c.notices[-1][0] == "info"
-
-
 def test_offline_first_run_can_be_retried(run):
     nasa = FakeNasa(make(1))
     nasa.offline = True
@@ -141,7 +176,7 @@ def test_offline_first_run_can_be_retried(run):
 def test_rapid_clicks_end_on_the_last_picture(run):
     c = run(FakeNasa(*(make(d) for d in range(1, 9))))
     for day in range(7, 1, -1):
-        c.show(date(2026, 1, day))
+        c.set_wallpaper(date(2026, 1, day))
     c.settle()
     assert c.applied[-1] == "2026-01-02"
     assert c.settings.applied_date == "2026-01-02"

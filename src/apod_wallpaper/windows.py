@@ -122,6 +122,18 @@ def set_wallpaper(path: Path, layout: Layout) -> None:
             desktop.set_wallpaper(path)
 
 
+def is_wallpaper(path: Path | None) -> bool:
+    """Whether Windows is still using this file, or something else has replaced it."""
+    if DRY_RUN:
+        return True
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop") as key:
+            current = winreg.QueryValueEx(key, "WallPaper")[0]
+    except OSError:
+        return False
+    return path is not None and os.path.normcase(current) == os.path.normcase(path)
+
+
 def set_layout(layout: Layout) -> None:
     if DRY_RUN:
         log.info("Dry run: would set layout %s", layout.value)

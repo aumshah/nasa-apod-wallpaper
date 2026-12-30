@@ -4,7 +4,7 @@ import re
 import shutil
 from datetime import date
 
-from PySide6.QtCore import QDate, QPoint, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QDate, QEvent, QPoint, QStandardPaths, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QKeySequence, QShortcut, QTextCharFormat
 from PySide6.QtWidgets import (
     QButtonGroup,
@@ -112,6 +112,7 @@ class MainWindow(QMainWindow):
         controller.busy_changed.connect(self._set_busy)
         controller.notice.connect(self._show_notice)
         controller.favorites_changed.connect(self._update_heart)
+        controller.wallpaper_changed.connect(lambda _entry: self._update_controls())
         self._update_controls()
 
     # Construction
@@ -156,6 +157,9 @@ class MainWindow(QMainWindow):
         nav.addWidget(self.forward)
         nav.addWidget(self.today)
         nav.addStretch()
+        self.set_button = button("Set as wallpaper", tip="Use this picture (W)", name="primary")
+        self.set_button.clicked.connect(self._set_wallpaper)
+        nav.addWidget(self.set_button)
 
         layouts = QHBoxLayout()
         layouts.setSpacing(6)
@@ -240,6 +244,7 @@ class MainWindow(QMainWindow):
             "Left": self.controller.previous,
             "Right": self.controller.next,
             "Home": self.controller.go_to_today,
+            "W": self._set_wallpaper,
             "F": self._toggle_favorite,
             "Ctrl+S": self._save_picture,
         }.items():
@@ -289,6 +294,10 @@ class MainWindow(QMainWindow):
         for widget in (self.heart, self.web):
             widget.setEnabled(entry is not None)
         self.save.setEnabled(entry is not None and bool(c.library.cached_image(entry.date)))
+        in_use = entry is not None and c.is_wallpaper(entry.date)
+        self.set_button.setText("Current wallpaper" if in_use else "Set as wallpaper")
+        self.set_button.setEnabled(entry is not None and not in_use)
+        self.set_button.setVisible(entry is None or entry.is_image)
         if entry:
             self.pick.setText(f" {format_date(entry.date)}")
         self._update_heart()
@@ -315,6 +324,11 @@ class MainWindow(QMainWindow):
         latest = self.controller.latest_date or date.today()
         current = self.controller.entry.date if self.controller.entry else latest
         self.calendar.open_at(self.pick, current, latest)
+
+    def _set_wallpaper(self) -> None:
+        if self.set_button.isVisible() and self.set_button.isEnabled():
+            self._show_notice("", "Setting your wallpaper…")
+            self.controller.set_wallpaper(self.controller.entry.date)
 
     def _toggle_favorite(self) -> None:
         if self.controller.entry:
@@ -357,6 +371,12 @@ class MainWindow(QMainWindow):
         self.show()
         self.raise_()
         self.activateWindow()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        # The wallpaper may have been changed elsewhere while this window was in the background.
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._update_controls()
 
     def closeEvent(self, event) -> None:
         event.accept()
