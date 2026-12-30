@@ -60,9 +60,15 @@ def run(qapp, tmp_path, monkeypatch):
         controllers.append(controller)
 
         def settle():
-            deadline = time.monotonic() + 0.4
-            while time.monotonic() < deadline:
-                qapp.processEvents()
+            """Wait for background work to finish, however slow the machine is."""
+            deadline = time.monotonic() + 30
+            idle_rounds = 0
+            while idle_rounds < 20:
+                assert time.monotonic() < deadline, "Background work never finished"
+                pools = (controller._pool, controller._prefetch_pool)
+                busy = any(pool.activeThreadCount() for pool in pools)
+                idle_rounds = 0 if busy else idle_rounds + 1
+                qapp.processEvents()  # After the check, so that final results are delivered.
                 time.sleep(0.005)
 
         controller.settle = settle
