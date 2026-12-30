@@ -37,11 +37,13 @@ def _write_atomic(path: Path, data: bytes) -> None:
 class Settings:
     auto_update: bool = True
     keep_in_tray: bool = True
+    notify: bool = True
     layout: str = Layout.FILL.value
     welcomed: bool = False
     tray_hint_shown: bool = False
     applied_date: str = ""  # Picture currently used as the wallpaper
     last_auto_date: str = ""  # Newest APOD the daily update has already handled
+    notified_date: str = ""  # Newest APOD the user has been told about
     favorites: list[str] = field(default_factory=list)
 
     @classmethod
@@ -62,7 +64,7 @@ class Settings:
         if settings.layout not in {layout.value for layout in Layout}:
             settings.layout = Layout.FILL.value
         settings.favorites = [d for d in settings.favorites if _is_date(d)]
-        for name in ("applied_date", "last_auto_date"):
+        for name in ("applied_date", "last_auto_date", "notified_date"):
             if not _is_date(getattr(settings, name)):
                 setattr(settings, name, "")
         return settings

@@ -19,6 +19,7 @@ There is no account to create and no API key to find.
 ## Features
 
 - **Daily pictures:** your wallpaper updates by itself when a new picture is published.
+- **A daily introduction:** a notification tells you what today's picture is. Select it to read more.
 - **The story behind each one:** read the official explanation, written by professional astronomers.
 - **Every day since 1995:** use the arrows or pick a date. Your wallpaper fades to the new picture.
 - **Your choice of layout:** Fill, Fit, Stretch, Center, Tile or Span, with a live preview.
@@ -48,8 +49,8 @@ Actions, and you can check that your download is the same file:
 # Compare the result with SHA256SUMS.txt in the release
 Get-FileHash .\APOD-Wallpaper-Setup-1.0.0.exe
 
-# Or, with the GitHub CLI, verify where it was built (use this repository's owner/name)
-gh attestation verify .\APOD-Wallpaper-Setup-1.0.0.exe --repo OWNER/REPO
+# Or, with the GitHub CLI, verify where it was built
+gh attestation verify .\APOD-Wallpaper-Setup-1.0.0.exe --repo aumshah/nasa-apod-wallpaper
 ```
 
 ## Keyboard shortcuts

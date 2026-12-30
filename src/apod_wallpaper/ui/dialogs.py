@@ -103,6 +103,9 @@ class SettingsDialog(QDialog):
         self.startup = QCheckBox("Start with Windows")
         self.startup.setChecked(windows.starts_with_windows())
         self.startup.clicked.connect(lambda: _save_startup(self.startup, self.status))
+        self.notify = QCheckBox("Tell me about each day's picture")
+        self.notify.setChecked(settings.notify)
+        self.notify.toggled.connect(self._set_notify)
         self.tray = QCheckBox("Keep running when I close the window")
         self.tray.setChecked(settings.keep_in_tray)
         self.tray.toggled.connect(self._set_tray)
@@ -117,6 +120,8 @@ class SettingsDialog(QDialog):
         box.addWidget(label("Settings", "heading"))
         box.addWidget(self.daily)
         box.addWidget(label("Uses the newest picture as soon as it's published.", "muted"))
+        box.addWidget(self.notify)
+        box.addWidget(label("Shows one notification a day, when the app is hidden.", "muted"))
         box.addWidget(self.startup)
         box.addWidget(self.tray)
         box.addWidget(label("The app stays in the notification area by the clock.", "muted"))
@@ -141,6 +146,10 @@ class SettingsDialog(QDialog):
         self._controller.settings.save()
         if enabled:
             self._controller.check_for_new()
+
+    def _set_notify(self, enabled: bool) -> None:
+        self._controller.settings.notify = enabled
+        self._controller.settings.save()
 
     def _set_tray(self, enabled: bool) -> None:
         self._controller.settings.keep_in_tray = enabled

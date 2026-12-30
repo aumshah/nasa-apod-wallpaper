@@ -93,6 +93,15 @@ def test_resized_copy_is_tried_between_attempts_at_the_original():
     assert urls[1].startswith(f"{ASSETS}/dynamicimage/assets/science/a.png?")
 
 
+def test_summary_is_plain_text_and_short():
+    entry = parse_entry(
+        raw(explanation="What is <a href='https://e.org/'>this</a>? A star &amp; dust.")
+    )
+    assert entry.summary() == "What is this? A star & dust."
+    long = parse_entry(raw(explanation="word " * 100)).summary()
+    assert len(long) <= 181 and long.endswith("word…")
+
+
 def test_entry_round_trips():
     entry = parse_entry(raw())
     assert Apod.from_dict(entry.to_dict()) == entry

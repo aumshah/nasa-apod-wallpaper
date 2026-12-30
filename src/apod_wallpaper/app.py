@@ -15,7 +15,7 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QDialog, QMenu, QSystemTrayIcon
 
 from . import APP_NAME, windows
-from .api import ApodClient
+from .api import Apod, ApodClient
 from .controller import Controller
 from .storage import Library, Settings
 from .ui import theme
@@ -29,6 +29,8 @@ class Tray(QObject):
     def __init__(self, app: QApplication, controller: Controller, window: MainWindow) -> None:
         super().__init__()
         self._controller = controller
+        self._window = window
+        self._announced: Apod | None = None
         self._icon = QSystemTrayIcon(theme.app_icon(), self)
         self._icon.setToolTip(APP_NAME)
         self._menu = QMenu()
@@ -49,6 +51,8 @@ class Tray(QObject):
             )
         )
         controller.wallpaper_changed.connect(self._on_wallpaper)
+        controller.latest_found.connect(self._announce)
+        self._icon.messageClicked.connect(self._open_announced)
         window.hidden_to_tray.connect(self._explain_once)
         self._icon.show()
 
@@ -59,6 +63,30 @@ class Tray(QObject):
     def _on_wallpaper(self, entry) -> None:
         self._icon.setToolTip(f"{APP_NAME}\n{entry.title}"[:120])
         self._name.setText(entry.title.replace("&", "&&"))
+
+    def _announce(self, entry: Apod) -> None:
+        """Tell the user about a new picture, once, unless they already have the app open."""
+        settings = self._controller.settings
+        if not settings.notify or settings.notified_date == entry.date.isoformat():
+            return
+        if not self._window.isVisible():
+            if not QSystemTrayIcon.isSystemTrayAvailable():
+                return  # Windows is still starting. The next check tries again.
+            self._announced = entry
+            self._icon.showMessage(
+                "Astronomy Picture of the Day",
+                f"{entry.title}\n{entry.summary()}"[:250],
+                theme.app_icon(),
+            )
+        settings.notified_date = entry.date.isoformat()
+        settings.save()
+
+    def _open_announced(self) -> None:
+        entry, self._announced = self._announced, None
+        current = self._controller.entry
+        if entry and (current is None or current.date != entry.date):
+            self._controller.show(entry.date, apply=False)
+        self._window.reveal()
 
     def _explain_once(self) -> None:
         settings = self._controller.settings

@@ -68,6 +68,7 @@ class Controller(QObject):
     notice = Signal(str, str)  # kind ("ok", "info" or "error"), text
     wallpaper_changed = Signal(object)  # Apod
     favorites_changed = Signal()
+    latest_found = Signal(object)  # Apod, after every successful check
 
     # Results from worker threads. Each starts with the number of the request it belongs to.
     _entry_loaded = Signal(int, object)
@@ -325,6 +326,7 @@ class Controller(QObject):
             self.show(latest.date, apply=False)
         elif self.entry:
             self.entry_changed.emit(self.entry)  # Refresh the arrows now the newest is known.
+        self.latest_found.emit(latest)
 
     def _apply_quietly(self, entry: Apod) -> None:
         """Set a wallpaper without changing which entry is on show."""

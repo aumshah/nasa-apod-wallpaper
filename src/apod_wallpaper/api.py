@@ -56,6 +56,19 @@ class Apod:
     def is_image(self) -> bool:
         return self.media_type == "image"
 
+    def summary(self, limit: int = 180) -> str:
+        """The opening of the explanation as plain text, cut at a sentence or word."""
+        text = html.unescape(re.sub(r"<[^>]+>", "", self.explanation))
+        sentences = re.split(r"(?<=[.!?])\s+", text)
+        result = sentences[0]
+        for sentence in sentences[1:]:
+            if len(result) >= limit // 2 or len(result) + len(sentence) >= limit:
+                break
+            result += f" {sentence}"
+        if len(result) > limit:
+            result = result[:limit].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+        return result
+
     def to_dict(self) -> dict:
         return {**asdict(self), "date": self.date.isoformat()}
 
